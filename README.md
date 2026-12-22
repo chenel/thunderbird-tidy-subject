@@ -61,10 +61,15 @@ Save `tidy-subject.js` somewhere stable, e.g. `~/bin/tidy-subject.js`.
 For the action's script, paste this single line, with the path adjusted:
 
 ```js
-Services.scriptloader.loadSubScript('file:///home/you/bin/tidy-subject.js', this);
+Services.scriptloader.loadSubScriptWithOptions('file:///home/you/bin/tidy-subject.js', {target: this, allowUnsafeURL: true});
 ```
 
 Save, then select a few messages and use **Run Filter Now** to check it works.
+
+`allowUnsafeURL` is needed because Thunderbird 153 and later refuse to load a
+script from a `file:` URL without it. Thunderbird 140 ignores the option, so the
+same line works there. Despite the name, all it permits here is loading your own
+local file.
 
 ### Why load from a file rather than pasting the script in
 
@@ -82,12 +87,13 @@ If you would rather paste the whole script into the action box, that does work �
 but if it later stops working for no apparent reason, this is the first thing to
 suspect.
 
-**Caching:** `loadSubScript` caches by URL, so after editing the script you may
+**Caching:** the loader caches by URL, so after editing the script you may
 still be running the old version. Restart Thunderbird after edits, or use:
 
 ```js
 Services.scriptloader.loadSubScriptWithOptions(
-  'file:///home/you/bin/tidy-subject.js', {target: this, ignoreCache: true});
+  'file:///home/you/bin/tidy-subject.js',
+  {target: this, allowUnsafeURL: true, ignoreCache: true});
 ```
 
 ## Covering folders other than the Inbox
@@ -205,13 +211,37 @@ filter manually.
 | `INVOKED on <folder>` naming only your Inbox | Expected until you set the two preferences in *Covering folders other than the Inbox*. |
 | Runs, but a message is skipped | Its tag is probably not in `EXTERNAL_TAGS`. Check the exact spelling. |
 | A `SyntaxError` | The script text is damaged — re-copy the file. |
+| `Trying to load untrusted URI` | The filter action lacks `allowUnsafeURL`. See below. |
 
 The script logs `INVOKED on <folder>, N header(s)` on every run even with
 `DEBUG = false`, so the absence of that line is itself the diagnosis: the action
 never ran. The folder name is what tells you which folders a run actually
-reached, which matters because that is the project's main open limitation.
+reached, which matters if you rely on folders other than the Inbox.
 Everything else — the per-message before and after, the readback that confirms
 the write stuck, and the final count — appears only with `DEBUG = true`.
+
+### Tags came back after a Thunderbird update
+
+A filter action that uses a plain `loadSubScript(...)` line works on Thunderbird
+140 but is rejected by 153 and later. The Error Console shows:
+
+```
+FiltaQuilla.javascriptAction - applyAction failed. Trying to load untrusted URI.: file:///...
+```
+
+Replace the filter's action with the current line from *Create the filter*, then
+run the filter manually to clean up mail that arrived in the meantime.
+
+Thunderbird's own filter log is no help here: it says `Applied filter` for each
+message even when the script failed to load.
+
+### The Message Filters window says it is still filtering
+
+On Thunderbird 153, the window may not notice that a **Run Now** has finished,
+and closing it warns that you are still in the process of filtering messages. If
+the Error Console shows the `INVOKED` line and the tags are gone, the run is
+done; choose **Stop** to close the window. New mail is filtered without this
+window, so it is not affected.
 
 ## Known limitations
 

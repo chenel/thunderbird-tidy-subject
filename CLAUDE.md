@@ -32,8 +32,13 @@ part of the subject line.
 FiltaQuilla filter action (one line, loads the real script from disk):
 
 ```js
-Services.scriptloader.loadSubScript('file:///home/you/bin/tidy-subject.js', this);
+Services.scriptloader.loadSubScriptWithOptions('file:///home/you/bin/tidy-subject.js', {target: this, allowUnsafeURL: true});
 ```
+
+`allowUnsafeURL` is required: without it, Thunderbird 153 and later reject
+`file:` URLs with `Trying to load untrusted URI`. (A comment in FiltaQuilla's
+source says 155, but 153 enforces it too.) Thunderbird 140 ignores the option,
+so the one line serves both. Do not simplify it to `loadSubScript(url, this)`.
 
 Filter config in `msgFilterRules.dat`: `enabled="yes"`, `type="17"`
 (= InboxRule 0x01 + Manual 0x10, i.e. on new mail before junk classification,
@@ -121,8 +126,8 @@ user-facing version is the README's *Covering folders other than the Inbox*.
   `Archive`, `Periodic` is 0x100, and neither would have helped.
 - `check_all_folders_for_new` is needed too, or the folders are never polled and
   nothing arrives to filter. It rides the biff timer, not IDLE, so it does not
-  change the user's check interval. It skips Junk and Trash; the Junk exclusion
-  was fixed only on the 145 branch (bug 1986092) and this profile is on 140.
+  change the user's check interval. It skips Trash, and before Thunderbird 145
+  it also skips Junk (bug 1986092, not backported to 140).
 - The hook fires as headers are **downloaded**, so clicking into a folder of
   already-known messages does nothing. Testing needs a genuine arrival.
 - Reading the filter log with more than one account is a trap: each account has
@@ -130,21 +135,28 @@ user-facing version is the README's *Covering folders other than the Inbox*.
   account's empty list rather than this filter failing.
 - `MOZ_LOG_FILE` has `.moz_log` appended by Gecko.
 
-Status: the filter log shows `Preparing filter run on folder '<non-Inbox>'` with
-the correct one-filter list, so the gate opens. Not yet observed end to end —
-that needs a new message to actually land in such a folder.
+This works on both Thunderbird 140 and 153, including with server-side Outlook
+rules that file mail into many non-Inbox folders.
 
 ## Gotchas
 
-- `loadSubScript` **caches by URL**. After editing the file, restart Thunderbird
-  or use `loadSubScriptWithOptions(url, {target: this, ignoreCache: true})`.
+- The script loader **caches by URL**. After editing the file, restart
+  Thunderbird or add `ignoreCache: true` to the `loadSubScriptWithOptions`
+  options, keeping `allowUnsafeURL: true`.
+- **`filterlog.html` cannot show a script failure.** Thunderbird logs `Applied
+  filter` even when the script never loads, because FiltaQuilla's `saferEval`
+  catches the exception and only reports it to the Error Console. Trust the
+  `INVOKED` line instead.
+- On Thunderbird 153, the Message Filters window can stay stuck in its "running"
+  state after a completed Run Now, because the `stop-meteors` message it waits
+  for never arrives (cause unknown). **Stop** closes it, and the results stand.
 - The script logs `tidy-subject: INVOKED on <folder>, N header(s)` on every run
   regardless of `DEBUG`. Absence of the line means the action never ran; the
   count separates "not invoked" from "invoked, given nothing"; the folder name
-  says which folders the run reached, which is the measurement the open item
-  below needs. `fq_folderName` tries `localizedName`, `prettyName` and `name` in
-  turn because nsIMsgFolder has moved the display name between versions, and
-  deliberately avoids the folder URI, which carries username and host.
+  says which folders the run reached. `fq_folderName` tries `localizedName`,
+  `prettyName` and `name` in turn because nsIMsgFolder has moved the display
+  name between versions, and deliberately avoids the folder URI, which carries
+  username and host.
   Everything else is DEBUG-gated, including the readback that checks the write
   actually stuck.
 - Messages filed into other folders by **server-side rules** never reach the
@@ -153,12 +165,11 @@ that needs a new message to actually land in such a folder.
 
 ## Open items
 
-- Confirm the server-side-filed folder fix end to end: watch for an
-  `INVOKED on <folder>` line naming a non-Inbox folder when new mail next
-  arrives there. Everything up to that point is verified; see the section above.
 - Tag list needs extending as new institutional variants appear
   (`EXTERNAL_TAGS` at the top of the script).
 - Colleagues are using this too. Anyone who took the pre-`mime2DecodedSubject`
-  version has a copy that silently skips non-ASCII subjects.
+  version has a copy that silently skips non-ASCII subjects. Anyone whose
+  filter line is a plain `loadSubScript` call has to change it by hand for
+  Thunderbird 153 and later.
 - FiltaQuilla is built on Experiment APIs and is version-coupled to Thunderbird
   (currently v6.3, min TB 140). A TB update can disable it outright.
